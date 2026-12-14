@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIS Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=ux">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<div id="view" aria-label="3D view of the Lviv Polytechnic campus"></div>
+
+<header class="card brand">
+  <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div>
+    <h1>RIS Planner</h1>
+    <p id="brand-sub">Campus · as in the paper</p>
+  </div>
+  <div class="mode" id="mode" role="group" aria-label="Map extent">
+    <button data-m="campus" title="The campus of the study: 4 m grid, PathSolver, the paper's numbers">Campus</button>
+    <button data-m="city" title="1.2 × 1.2 km around the base station: 1 m cells, Sionna radio map">City</button>
+  </div>
+</header>
+
+<aside class="card side" id="side">
+  <section class="add">
+    <h2>Add</h2>
+    <div class="add-row">
+      <span class="add-lbl">RIS<small>panels</small></span>
+      <div class="sizes" role="group" aria-label="Add a RIS: size in panels">
+        <button class="size" data-n="8" title="8 panels · 7 × 14 cm">8</button>
+        <button class="size" data-n="16" title="16 panels · 14 × 14 cm">16</button>
+        <button class="size" data-n="32" title="32 panels · 14 × 28 cm">32</button>
+        <button class="size" data-n="64" title="64 panels · 28 × 28 cm">64</button>
+      </div>
+    </div>
+    <button class="add-bs" id="add-bs" title="A second base station on a roof (3 m mast), a wall or the ground (10 m pole). Coverage from a quick line-of-sight estimate, or ray-traced on demand.">
+      <i aria-hidden="true"></i><b>Base station</b><span class="plus" aria-hidden="true">+</span>
+    </button>
+  </section>
+
+  <section class="grow">
+    <div class="sec-head"><h2>Deployed</h2><button class="link" id="clear" hidden>Remove all</button></div>
+    <ul id="ris-list" class="ris-list"></ul>
+    <div id="empty" class="empty">
+      <div class="empty-art" aria-hidden="true"></div>
+      <p id="empty-text">No RIS yet. The map shows what the base station on building 11 covers on its own.</p>
+    </div>
+  </section>
+</aside>
+
+<section class="card stats" aria-live="polite">
+  <div class="stat-main">
+    <p class="lbl">Outdoor area with a link</p>
+    <p class="big"><span id="s-cov">–</span><small>%</small></p>
+    <p class="delta" id="s-delta">base station only</p>
+    <div class="bar"><i id="s-bar-bs"></i><i id="s-bar-ris"></i></div>
+    <p class="delta" id="s-campus" hidden></p>
+  </div>
+  <div class="stat-row">
+    <div><p class="lbl">Shadow rescued</p><p class="mid"><span id="s-res">0</span> m²</p></div>
+    <div><p class="lbl">Median rate</p><p class="mid"><span id="s-rate">–</span> Gbit/s</p></div>
+  </div>
+  <div class="cond">
+    <label class="cond-sel cond-cell">
+      <span class="lbl">RIS cell</span>
+      <select id="cell" aria-label="RIS cell model">
+        <option value="measured">AAO cell, FDTD model · −5.1 dB</option>
+        <option value="lit">Lit state only · −3.1 dB</option>
+        <option value="lossless">Lossless (upper bound)</option>
+      </select>
+    </label>
+    <label class="cond-sel">
+      <span class="lbl">Conditions</span>
+      <select id="weather" aria-label="Weather">
+        <option value="off">None (as in the paper)</option>
+        <optgroup label="Dry">
+          <option value="clear">Clear air · 0.9 dB/km</option>
+        </optgroup>
+        <optgroup label="Fog">
+          <option value="fog">Fog · 1.6 dB/km</option>
+          <option value="densefog">Dense fog · 4.8 dB/km</option>
+        </optgroup>
+        <optgroup label="Rain">
+          <option value="light">Drizzle · 4.6 dB/km</option>
+          <option value="rain">Rain · 8.8 dB/km</option>
+          <option value="heavy">Heavy rain · 14.5 dB/km</option>
+          <option value="storm">Downpour · 21.7 dB/km</option>
+        </optgroup>
+      </select>
+    </label>
+    <label class="check cond-trees" id="trees-row"><input type="checkbox" id="t-trees"> Trees</label>
+  </div>
+  <p class="cond-note" id="wx-note" hidden></p>
+  <label class="check compare"><input type="checkbox" id="t-compare"> Show base station only <kbd>B</kbd></label>
+</section>
+
+<div class="card legend mapcard" id="legend">
+  <div class="seg" role="radiogroup" aria-label="Map style" id="style">
+    <button data-v="bands" class="on" role="radio" aria-checked="true" title="Coloured bands with exact values">Bands</button>
+    <button data-v="smooth" role="radio" aria-checked="false" title="A smooth gradient like an operator coverage map, with contour lines at the band edges">Smooth</button>
+    <button data-v="terrain" role="radio" aria-checked="false" title="Signal as a translucent landscape: hills near the sources, valleys in radio shadows">Terrain</button>
+    <button data-v="waves" role="radio" aria-checked="false" title="Smooth map with rings travelling out from the source of the best link">Waves</button>
+  </div>
+  <div class="seg grid" role="radiogroup" aria-label="Map layer" id="layer">
+    <button data-v="rate" class="on" role="radio" aria-checked="true" title="Data rate (key 1)">Data rate</button>
+    <button data-v="snr" role="radio" aria-checked="false" title="Signal-to-noise ratio (key 2)">SNR</button>
+    <button data-v="served" role="radio" aria-checked="false" title="Which source gives the best link (key 3)">Served by</button>
+    <button data-v="added" role="radio" aria-checked="false" title="Only the area the RIS bring online (key 4)">RIS gain</button>
+    <button data-v="target" role="radio" aria-checked="false" title="Pass/fail against a minimum data rate (key 5)">Target</button>
+    <button data-v="off" role="radio" aria-checked="false" title="Hide the map (key 6)">Off</button>
+  </div>
+  <div class="target-row" id="target-row" hidden>
+    <label for="t-target">Minimum data rate <b id="t-val">4.0 Gbit/s</b></label>
+    <input type="range" id="t-target" min="2" max="12" step="0.5" value="4">
+  </div>
+  <div id="leg-wrap">
+    <p class="lbl" id="leg-title">Data rate</p>
+    <div id="leg-body"></div>
+  </div>
+  <details class="map-opts">
+    <summary>Display options</summary>
+    <label class="check" title="Off: smooth interpolation between grid points. On: the computed cells as they are."><input type="checkbox" id="t-raw"> <span id="raw-label">Show raw 4 m cells</span></label>
+    <label class="check" id="zones-row"><input type="checkbox" id="t-zones" checked> Study zones A and B</label>
+    <label class="check" id="sites-row"><input type="checkbox" id="t-sites"> Always show mounting spots</label>
+  </details>
+</div>
+
+<div class="banner" id="banner" hidden>
+  <span id="banner-text">Click a highlighted spot to place a 16-panel RIS</span>
+  <button class="link light" id="banner-cancel">Cancel <kbd>Esc</kbd></button>
+</div>
+
+<div class="hintbar" id="hintbar">Drag to rotate · Right-drag to pan · Scroll to zoom · <b>Hover the ground to read the map, click to pin a spot</b></div>
+
+<div class="tip" id="tip" hidden></div>
+
+<div class="card probe" id="probe" hidden>
+  <button class="x" id="probe-close" aria-label="Close">×</button>
+  <p class="lbl" id="p-where">Spot</p>
+  <div class="p-head">
+    <span class="dot" id="p-dot"></span>
+    <p class="p-state" id="p-state">Covered</p>
+  </div>
+  <div class="p-nums">
+    <div><p class="lbl">Data rate</p><p class="mid" id="p-rate">–</p></div>
+    <div><p class="lbl">SNR</p><p class="mid" id="p-snr">–</p></div>
+  </div>
+  <p class="lbl">Links to this spot</p>
+  <ul class="p-links" id="p-links"></ul>
+  <p class="foot-note" id="p-note"></p>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<div class="loading" id="loading"><div class="spinner"></div><p>Loading campus…</p></div>
+
+<script type="module" src="app.js?v=ux"></script>
+<div class="static-note" role="note">Static companion to the paper: the study's ray-traced data run in your browser. On-demand ray tracing needs the full app (code archive).</div>
+<style>.static-note{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:50;font:500 12px Inter,Arial,sans-serif;background:rgba(19,32,58,.85);color:#fff;padding:6px 12px;border-radius:6px;max-width:calc(100% - 32px);text-align:center}</style>
+</body>
+</html>
